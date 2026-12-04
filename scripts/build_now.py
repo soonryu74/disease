@@ -54,7 +54,8 @@ def get(url, tries=5):
         except Exception as e:      # noqa: BLE001 — 어떤 실패든 다시 시도하고, 끝내 실패하면 알린다
             last = e
             time.sleep(2 * (i + 1))
-    raise RuntimeError(f'{url} — {last}')
+    # 주소의 물음표 뒤(인증키가 들어 있다)는 오류 문구에 남기지 않는다. 이 문구는 공개 자료 파일에 실린다.
+    raise RuntimeError(f'{url.split("?")[0]} — {type(last).__name__}: {str(last)[:120]}')
 
 
 def kdca_week(year, week):
@@ -151,17 +152,136 @@ def build_news(today):
             'source': {'name': '감염병 상황판(WHO·CDC·질병관리청 게시판 매일 수집)', 'url': '../daily/'}}
 
 
-def build_notifiable():
+# 행정표준 시·도 코드. 강원·전북은 특별자치도 전환으로 새 코드(51·52)를 쓰는 곳이 있어 둘 다 시도한다.
+SIDO_STD = {'서울': ['11'], '부산': ['26'], '대구': ['27'], '인천': ['28'], '광주': ['29'], '대전': ['30'],
+            '울산': ['31'], '세종': ['36'], '경기': ['41'], '강원': ['51', '42'], '충북': ['43'],
+            '충남': ['44'], '전북': ['52', '45'], '전남': ['46'], '경북': ['47'], '경남': ['48'], '제주': ['50']}
+# 설명서에 코드표가 없다. 표준 코드가 통하지 않으면 SIDO 순서대로 01~17을 시도한다.
+SIDO_SEQ = {name: [f'{i + 1:02d}'] for i, name in enumerate(SIDO)}
+
+
+def eid(op, key, **params):
+    """공공데이터포털 전수신고 API 한 번 부르기 — 쪽을 넘기며 끝까지 모은다."""
+    items, page = [], 1
+    while True:
+        q = dict(serviceKey=key, resType='2', pageNo=str(page), numOfRows='1000', **params)
+        raw = get(f'{EID_API}/{op}?' + urllib.parse.urlencode(q))
+        try:
+            d = json.loads(raw)
+        except ValueError:
+            # 인증 오류 등은 JSON을 달라고 해도 XML로 온다. 키는 그 안에 없다.
+            raise RuntimeError(f'{op} 응답이 JSON이 아님: {raw[:200].decode("utf-8", "ignore")}')
+        d = d.get('response', d)
+        head = d.get('header') or {}
+        if str(head.get('resultCode', '00')) not in ('00', '0', '200'):
+            raise RuntimeError(f'{op} 오류 {head.get("resultCode")}: {head.get("resultMsg")}')
+        body = d.get('body') or {}
+        got = (body.get('items') or {})
+        got = got.get('item') if isinstance(got, dict) else got
+        if isinstance(got, dict):
+            got = [got]
+        items += got or []
+        total = int(body.get('totalCount') or 0)
+        if not got or len(items) >= total or page >= 30:
+            return items
+        page += 1
+
+
+def num(v):
+    try:
+        return float(str(v).replace(',', '').strip())
+    except (TypeError, ValueError):
+        return None
+
+
+def parse_period(p):
+    """주별 기간 표기를 (연, 주)로. 형식이 설명서에 없어 숫자 두 개를 뽑는다: '2026-48', '2026년 48주', '202648'."""
+    import re
+    s = str(p or '')
+    m = re.search(r'(20\d{2})\D+(\d{1,2})', s) or re.fullmatch(r'(20\d{2})(\d{2})', s.strip())
+    return (int(m.group(1)), int(m.group(2))) if m else None
+
+
+def build_notifiable(prev=None):
+    src = {'name': '질병관리청_전수신고 감염병 발생현황(공공데이터포털, 방역통합정보시스템 신고 기준)', 'url': EID_PAGE}
     key = os.environ.get('DATA_GO_KR_KEY', '').strip()
     if not key:
-        return {'status': 'pending',
-                'message': '공공데이터포털 인증키를 연결하면 시·도별 전수신고 감염병 이번 주 신고 수가 여기에 나옵니다.',
-                'source': {'name': '질병관리청_전수신고 감염병 발생현황(공공데이터포털)', 'url': EID_PAGE}}
-    # 인증키가 연결되면 활용신청 화면의 요청 변수(오퍼레이션 이름·기간·지역 코드)에 맞춰 여기를 채운다.
-    # 키 값은 화면·로그·자료 파일 어디에도 남기지 않는다.
-    return {'status': 'pending',
-            'message': '인증키는 연결됐다. 요청 변수 확인 후 연결 예정.',
-            'source': {'name': '질병관리청_전수신고 감염병 발생현황(공공데이터포털)', 'url': EID_PAGE}}
+        return {'status': 'pending', 'source': src,
+                'message': '공공데이터포털 인증키를 연결하면 전수신고 감염병 현황이 여기에 나옵니다.'}
+    if '%' in key:                  # 포털이 보여 주는 인코딩된 키를 그대로 넣었을 때
+        key = urllib.parse.unquote(key)
+    today = dt.datetime.now(KST).date()
+    year = today.year
+
+    # 전국 주별 — 끝난 주만 쓴다(이번 주는 아직 신고가 들어오는 중)
+    start_year = year if today.timetuple().tm_yday > 45 else year - 1
+    rows = eid('PeriodBasic01', key, searchPeriodType='3', searchStartYear=str(start_year), searchEndYear=str(year))
+    weekly = {}
+    for r in rows:
+        yw = parse_period(r.get('period'))
+        v = num(r.get('resultVal'))
+        if not yw or v is None:
+            continue
+        weekly.setdefault(r.get('icdNm'), {'grade': r.get('icdGroupNm'), 'w': {}})['w'][yw] = v
+    done = [yw for yw in sorted({yw for d in weekly.values() for yw in d['w']}) if kdca_week(*yw)[1] < today]
+    if not done:
+        raise RuntimeError(f'주별 자료에서 끝난 주를 찾지 못함(행 {len(rows)}, 기간 예시 {rows[0].get("period") if rows else "없음"})')
+    last = done[-1]
+    prev4 = done[-5:-1]
+    nat_week = []
+    for name, d in weekly.items():
+        cur = d['w'].get(last, 0)
+        avg = sum(d['w'].get(x, 0) for x in prev4) / len(prev4) if prev4 else None
+        if cur or avg:
+            nat_week.append({'name': name, 'grade': d['grade'], 'n': cur, 'avg4': round(avg, 1) if avg is not None else None})
+    nat_week.sort(key=lambda x: -x['n'])
+    ws, we = kdca_week(*last)
+
+    # 전국 올해 누적·발생률
+    nat_year = {}
+    for st, k in (('1', 'n'), ('2', 'rate')):
+        for r in eid('Disease01', key, searchType=st, searchYear=str(year), patntType='1'):
+            nat_year.setdefault(r.get('icdNm'), {'grade': r.get('icdGroupNm')})[k] = num(r.get('resultVal'))
+
+    # 시·도 올해 누적 — 시·도 코드 체계를 스스로 찾고, 찾은 것은 다음 번에 다시 쓴다
+    known = ((prev or {}).get('sido_codes') or {})
+    order = [known] if known else []
+    order += [{n: c[0] for n, c in SIDO_STD.items()}, {n: c[0] for n, c in SIDO_SEQ.items()}]
+    sido, codes, tried = {}, {}, []
+    for scheme in order:
+        for name in SIDO:
+            if name in sido:
+                continue
+            cands = [scheme.get(name)] + [c for c in SIDO_STD.get(name, []) if c != scheme.get(name)]
+            for code in [c for c in cands if c]:
+                try:
+                    cnt = eid('Region01', key, searchType='1', searchYear=str(year), searchSidoCd=code)
+                except Exception as e:      # noqa: BLE001
+                    tried.append(f'{name}:{code} {str(e)[:60]}')
+                    continue
+                if not cnt:
+                    continue
+                rate = {r.get('icdNm'): num(r.get('resultVal')) for r in
+                        eid('Region01', key, searchType='2', searchYear=str(year), searchSidoCd=code)}
+                sido[name] = sorted([{'name': r.get('icdNm'), 'grade': r.get('icdGroupNm'), 'n': num(r.get('resultVal')),
+                                      'rate': rate.get(r.get('icdNm'))} for r in cnt if num(r.get('resultVal'))],
+                                    key=lambda x: -(x['n'] or 0))
+                codes[name] = code
+                break
+        if len(sido) == len(SIDO):
+            break
+    return {
+        'status': 'ok', 'source': src,
+        'week': {'y': last[0], 'w': last[1], 'from': ws.isoformat(), 'to': we.isoformat(),
+                 'prev_weeks': [f'{y}-{w}' for y, w in prev4], 'items': nat_week},
+        'year': year,
+        'national_year': [{'name': k, **v} for k, v in sorted(nat_year.items(), key=lambda kv: -(kv[1].get('n') or 0))],
+        'sido_year': sido, 'sido_codes': codes,
+        'sido_missing': [n for n in SIDO if n not in sido],
+        'note': ('방역통합정보시스템 신고 기준이며 신고가 늦게 들어오면 최근 주 값이 나중에 늘어난다. '
+                 '시·도 값은 이 API가 연 단위로만 제공해 올해 누적이다.'),
+        'debug': tried[:6] if not sido else [],
+    }
 
 
 def main():
@@ -175,8 +295,9 @@ def main():
             prev = {}
     data = {'schema': 'now/1', 'generated': now.strftime('%Y-%m-%d %H:%M KST'),
             'sido': SIDO, 'sections': {}}
+    prev_nf = (prev.get('sections') or {}).get('notifiable')
     jobs = [('ili', lambda: build_ili(today)), ('virus', lambda: build_virus(today)),
-            ('news', lambda: build_news(today)), ('notifiable', build_notifiable)]
+            ('news', lambda: build_news(today)), ('notifiable', lambda: build_notifiable(prev_nf))]
     for name, fn in jobs:
         try:
             sec = fn()

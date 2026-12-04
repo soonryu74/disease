@@ -1,6 +1,6 @@
 // 감염병 현황판 — 홈 화면에 깔았을 때 바로 열리고, 망이 끊겨도 마지막 값을 보여 주기 위한 서비스 워커.
-// 화면 뼈대는 캐시를 먼저, 자료(data.json)는 망을 먼저 본다 — 숫자가 묵지 않도록.
-const CACHE = 'now-v1';
+// 화면 뼈대는 캐시로 바로 띄우고 뒤에서 새로 받아 둔다(다음에 열 때 새 화면), 자료(data.json)는 망을 먼저 본다 — 숫자가 묵지 않도록.
+const CACHE = 'now-v2';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', e => {
@@ -19,5 +19,9 @@ self.addEventListener('fetch', e => {
     }).catch(() => caches.match(e.request)));
     return;
   }
-  e.respondWith(caches.match(e.request).then(hit => hit || fetch(e.request)));
+  e.respondWith(caches.open(CACHE).then(c => c.match(e.request).then(hit => {
+    const net = fetch(e.request).then(r => { if (r.ok) c.put(e.request, r.clone()); return r; });
+    if (hit) { e.waitUntil(net.catch(() => {})); return hit; }
+    return net;
+  })));
 });

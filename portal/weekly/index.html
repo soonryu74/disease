@@ -43,6 +43,8 @@ ul.news{padding-left:18px;margin:6px 0}
 ul.news li{font-size:14px;margin:4px 0}
 ul.news .s{font-size:11.5px;font-weight:700;color:var(--muted);margin-right:4px}
 .pill{display:inline-block;font-size:12px;font-weight:700;padding:2px 9px;border-radius:999px;background:var(--bad-soft);color:var(--bad)}
+table.nft td:first-child{white-space:normal;min-width:7em;font-weight:600}
+table.nft td:first-child small{display:block;font-size:11px;font-weight:600;color:var(--muted)}
 .links{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
 .links a{font-size:13px;font-weight:700;color:var(--accent-ink);background:var(--accent-soft);border-radius:999px;padding:5px 11px;text-decoration:none}
 
@@ -344,7 +346,37 @@ function render(D){
 
   // ④ 전수신고
   const nf = S.notifiable;
-  $('#nfBody').innerHTML = `<p class="lead">⏳ ${esc(nf.message)}</p><p class="src">연결 예정 출처: <a href="${esc(nf.source.url)}" target="_blank" rel="noopener">${esc(nf.source.name)}</a> — 기간별·지역별·감염병별 발생 현황 제공</p>`;
+  const nfSrc = `<p class="src">출처: <a href="${esc(nf.source.url)}" target="_blank" rel="noopener">${esc(nf.source.name)}</a></p>`;
+  if (nf.status === 'ok'){
+    const fN = n => n == null ? '–' : Math.round(n).toLocaleString('ko-KR');
+    const fR = r => r == null ? '–' : (+r).toFixed(r < 10 ? 2 : 1);
+    const wk = nf.week || {items: []};
+    const pct = (n, a) => a ? (((n - a) / a * 100) > 0 ? '+' : '') + ((n - a) / a * 100).toFixed(0) + '%' : (n > 0 ? '새로' : '');
+    const weekTbl = wk.items.length ? `<p class="lead"><b>전국 ${wk.w}주(${md(wk.from)}~${md(wk.to)}) 신고</b> — 많은 순 · 지난 4주(${esc(wk.prev_weeks.map(s => s.split('-')[1] + '주').join('·'))}) 평균과 비교</p>
+      <div class="tbl"><table class="nft"><thead><tr><th>감염병</th><th>이번 주</th><th>4주 평균</th><th>증감</th></tr></thead><tbody>
+      ${wk.items.map(r => `<tr><td>${esc(r.name)}<small>${esc(r.grade||'')}</small></td><td><b>${fN(r.n)}</b></td><td>${r.avg4 != null ? (+r.avg4).toFixed(1) : '–'}</td><td>${r.avg4 != null ? pct(r.n, r.avg4) : ''}</td></tr>`).join('')}
+      </tbody></table></div>` : '<p class="lead">이번 주 전국 값을 받지 못했습니다.</p>';
+    const sy = (nf.sido_year || {})[sido];
+    const natBy = {}; (nf.national_year || []).forEach(r => { natBy[r.name] = r; });
+    let yearPart;
+    if (sido !== '전국' && sy && sy.length){
+      yearPart = `<p class="lead" style="margin-top:12px"><b>${esc(sido)} ${esc(nf.year)}년 누적</b> — 많은 순 · 인구 10만 명당 발생률을 전국과 나란히</p>
+        <div class="note">시·도 값은 공공데이터가 연 단위로만 주어 올해 누적입니다. 주별 값과 섞어 읽지 마세요.</div>
+        <div class="tbl"><table class="nft"><thead><tr><th>감염병</th><th>신고</th><th>10만 명당</th><th>전국<br>10만 명당</th></tr></thead><tbody>
+        ${sy.map(r => `<tr><td>${esc(r.name)}<small>${esc(r.grade||'')}</small></td><td><b>${fN(r.n)}</b></td><td>${fR(r.rate)}</td><td>${natBy[r.name] ? fR(natBy[r.name].rate) : '–'}</td></tr>`).join('')}
+        </tbody></table></div>`;
+    } else if (sido !== '전국'){
+      yearPart = `<div class="note">${esc(sido)} 값을 받지 못했습니다${(nf.sido_missing||[]).includes(sido) ? ' (공공데이터 지역 코드 확인 필요)' : ''}. 위 표는 전국 값입니다.</div>`;
+    } else {
+      const ny = nf.national_year || [];
+      yearPart = ny.length ? `<details class="tbl" style="margin-top:10px"><summary><b>전국 ${esc(nf.year)}년 누적 전체 보기</b> (${ny.length}종)</summary><table class="nft"><thead><tr><th>감염병</th><th>신고</th><th>10만 명당</th></tr></thead><tbody>
+        ${ny.map(r => `<tr><td>${esc(r.name)}<small>${esc(r.grade||'')}</small></td><td>${fN(r.n)}</td><td>${fR(r.rate)}</td></tr>`).join('')}</tbody></table></details>
+        <p class="src">시·도를 고르면 그 시·도의 올해 누적과 전국 발생률을 나란히 봅니다.</p>` : '';
+    }
+    $('#nfBody').innerHTML = weekTbl + yearPart + `<p class="src">${esc(nf.note)}</p>` + nfSrc + stale(nf);
+  } else {
+    $('#nfBody').innerHTML = `<p class="lead">⏳ ${esc(nf.message || '준비 중')}</p>` + nfSrc + stale(nf);
+  }
 
   // ⑤ 새 소식
   const nw = S.news;

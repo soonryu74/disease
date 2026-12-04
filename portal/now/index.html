@@ -55,6 +55,13 @@ ul.news{list-style:none;margin:6px 0 0;padding:0}
 ul.news li{font-size:13px;line-height:1.4;padding:5px 0;border-top:1px solid var(--line)}
 ul.news li:first-child{border-top:0}
 ul.news .src{font-size:11px;font-weight:700;color:var(--muted);margin-right:4px}
+ul.nf{list-style:none;margin:6px 0 0;padding:0}
+ul.nf li{display:grid;grid-template-columns:1fr auto;column-gap:8px;padding:5px 0;border-top:1px solid var(--line)}
+ul.nf li:first-child{border-top:0}
+ul.nf .nm{font-size:14.5px;font-weight:700;min-width:0}
+ul.nf .val{font-size:17px;font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap;text-align:right}
+ul.nf .val small{font-size:11.5px;font-weight:600;color:var(--muted);margin-left:1px}
+ul.nf .rt{grid-column:1/-1;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
 .foot{font-size:11.5px;color:var(--muted);line-height:1.55;margin-top:6px}
 .foot a{color:var(--accent)}
 details.install{background:var(--surface);border:1px dashed var(--line);border-radius:12px;padding:8px 12px;margin:4px 0 10px;font-size:13px}
@@ -296,6 +303,14 @@ function chg(cur, prev){
   const d = cur - prev, p = d / prev * 100, cls = d > 0 ? 'up' : (d < 0 ? 'down' : '');
   return `<span class="chg ${cls}">${d > 0 ? '▲' : d < 0 ? '▼' : '–'} ${Math.abs(d).toFixed(1)} (${p > 0 ? '+' : ''}${p.toFixed(0)}%)</span>`;
 }
+const fmtN = n => n == null ? '–' : Math.round(n).toLocaleString('ko-KR');
+const fmtR = r => r == null ? '–' : (+r).toFixed(r < 10 ? 2 : 1);
+function vsAvg(n, avg){
+  if (avg == null || n == null) return '';
+  if (avg === 0) return n > 0 ? '<span class="chg up">▲ 지난 4주 0명</span>' : '';
+  const p = (n - avg) / avg * 100, cls = p > 0 ? 'up' : (p < 0 ? 'down' : '');
+  return `<span class="chg ${cls}">${p > 0 ? '▲' : p < 0 ? '▼' : '–'} ${Math.abs(p).toFixed(0)}%</span> 평균 ${fmtN(avg)}`;
+}
 function staleNote(sec){
   return sec && sec.ok === false ? `<div class="stale">⚠ 최근 수집 실패 — ${esc(sec.fetched || '이전')} 값입니다</div>` : '';
 }
@@ -344,11 +359,35 @@ function render(D){
       ${staleNote(vi)}</a>`);
   }
 
-  // ④ 전수신고 감염병 (시·도)
+  // ④ 전수신고 감염병 — 전국은 이번 주, 시·도는 올해 누적(공공데이터가 시·도를 연 단위로만 준다)
   const nf = S.notifiable || {};
+  let nfBody;
+  if (nf.status === 'ok'){
+    const sy = (nf.sido_year || {})[sido];
+    if (sido !== '전국' && sy && sy.length){
+      const natRate = {}; (nf.national_year || []).forEach(r => { natRate[r.name] = r.rate; });
+      nfBody = `<ul class="nf">${sy.slice(0,3).map(r => `<li><span class="nm">${esc(r.name)}</span>
+          <span class="val">${fmtN(r.n)}<small>명</small></span>
+          <span class="rt">10만 명당 ${fmtR(r.rate)}${natRate[r.name] != null ? ` · 전국 ${fmtR(natRate[r.name])}` : ''}</span></li>`).join('')}</ul>
+        <div class="sub"><b>${esc(nf.year)}년 누적</b> · 시·도 값은 주 단위로 공개되지 않아 올해 누적입니다</div>`;
+    } else if (nf.week && (nf.week.items || []).length){
+      const wk = nf.week;
+      nfBody = `<ul class="nf">${wk.items.slice(0,3).map(r => `<li><span class="nm">${esc(r.name)}</span>
+          <span class="val">${fmtN(r.n)}<small>명</small></span>
+          <span class="rt">${vsAvg(r.n, r.avg4)}</span></li>`).join('')}</ul>
+        <div class="sub">전국 ${wk.w}주(${md(wk.from)}~${md(wk.to)}) 신고 · 지난 4주 평균과 비교</div>
+        ${sido !== '전국' ? `<div class="note">${esc(sido)} 값을 받지 못해 전국 이번 주 값을 보여 줍니다</div>` : ''}`;
+    } else {
+      nfBody = '<div class="sub">받은 값이 없습니다</div>';
+    }
+  } else if (nf.status === 'pending'){
+    nfBody = `<div class="sub">⏳ ${esc(nf.message)}</div>`;
+  } else {
+    nfBody = '<div class="sub">준비 중</div>';
+  }
   cards.push(`<a class="card" href="../weekly/#notifiable">
     <div class="k"><span class="no">4</span>전수신고 감염병 · ${esc(sido)}<span class="go">전체 ›</span></div>
-    ${nf.status === 'pending' ? `<div class="sub">⏳ ${esc(nf.message)}</div>` : '<div class="sub">준비 중</div>'}</a>`);
+    ${nfBody}${staleNote(nf)}</a>`);
 
   // ⑤ 이번 주 새 소식
   const nw = S.news || {items:[]};
@@ -362,7 +401,8 @@ function render(D){
   $('#asof').textContent = '자료 갱신 ' + D.generated;
   $('#foot').innerHTML = `공식 값과 공식 기준만 보여 줍니다. 위험점수는 만들지 않습니다.<br>
     출처: 질병관리청 인플루엔자 표본감시(<a href="${esc(ili.source && ili.source.url)}" target="_blank" rel="noopener">경기도 감염병관리지원단 대시보드 경유</a>) ·
-    <a href="https://www.who.int/tools/flunet" target="_blank" rel="noopener">WHO FluNet</a> · 감염병 상황판.
+    <a href="https://www.who.int/tools/flunet" target="_blank" rel="noopener">WHO FluNet</a> ·
+    <a href="https://www.data.go.kr/data/15139178/openapi.do" target="_blank" rel="noopener">질병관리청 전수신고 감염병 발생현황(공공데이터포털)</a> · 감염병 상황판.
     <br><a href="../weekly/">주간 감염병 동향 보기 ›</a>`;
 }
 
