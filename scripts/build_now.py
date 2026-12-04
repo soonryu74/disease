@@ -16,11 +16,13 @@
 """
 import datetime as dt
 import json
+import re
 import os
 import ssl
 import sys
 import time
 import urllib.parse
+import urllib.error
 import urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -51,6 +53,18 @@ def get(url, tries=5):
             req = urllib.request.Request(url, headers={'User-Agent': UA, 'Accept': 'application/json'})
             with urllib.request.urlopen(req, timeout=60, context=ctx) as r:
                 return r.read()
+        except urllib.error.HTTPError as e:
+            # 4xx는 다시 해도 같다(인증키 미등록 등). 서버가 밝힌 사유를 붙여 바로 알린다 — 사유 문구에 키는 없다.
+            if 400 <= e.code < 500 and e.code != 429:
+                try:
+                    body = e.read().decode('utf-8', 'replace')
+                except Exception:   # noqa: BLE001
+                    body = ''
+                why = ' / '.join(m.strip() for m in re.findall(
+                    r'(?:<|")(?:errMsg|returnAuthMsg|returnReasonCode)(?:>|"\s*:\s*")([^<"]{1,80})', body))
+                raise RuntimeError(f'{url.split("?")[0]} — HTTP {e.code}' + (f' ({why})' if why else '')) from None
+            last = e
+            time.sleep(2 * (i + 1))
         except Exception as e:      # noqa: BLE001 — 어떤 실패든 다시 시도하고, 끝내 실패하면 알린다
             last = e
             time.sleep(2 * (i + 1))
