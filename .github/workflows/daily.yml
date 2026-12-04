@@ -38,12 +38,21 @@ jobs:
           SUBSCRIBE_FORM_URL: ${{ vars.SUBSCRIBE_FORM_URL }}
         run: python3 scripts/fetch_daily.py
 
+      # 지자체 담당자용 휴대폰 현황판(portal/now/data.json). 상황판 결과를 쓰므로 그 뒤에 돈다.
+      # 출처 하나가 실패해도 지난 값을 남기고 '오래된 값'으로 표시하므로 여기서 작업을 멈추지 않는다.
+      # 전수신고 칸은 저장소 Secrets 에 DATA_GO_KR_KEY(공공데이터포털 인증키)를 넣으면 켜진다.
+      - name: 현황판 자료
+        continue-on-error: true
+        env:
+          DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
+        run: python3 scripts/build_now.py
+
       - name: 커밋
         id: commit
         run: |
           git config user.name "daily-board[bot]"
           git config user.email "daily-board[bot]@users.noreply.github.com"
-          git add portal/daily
+          git add portal/daily portal/now/data.json
           if git diff --cached --quiet; then
             echo "changed=false" >> "$GITHUB_OUTPUT"
           else

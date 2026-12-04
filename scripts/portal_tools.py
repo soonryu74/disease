@@ -139,6 +139,8 @@ PRINT_JS = """
 # 같은 페이지가 두 묶음에 들어갈 수 있다(검역관리지역은 '오늘'이기도 하고 '분석'이기도 하다).
 NAV_GROUPS = [
     ('today', '📡', '오늘의 상황', [
+        ('now/', '감염병 현황판', '담당자용 핵심 지표 5가지 · 휴대폰 홈 화면에'),
+        ('weekly/', '주간 감염병 동향', '의사환자분율·검출률·새 소식 한 주 정리'),
         ('daily/', '감염병 상황판', 'WHO·CDC·질병관리청 새 소식'),
         ('flu/', '인플루엔자 감시', '아형·백신 정합성·주간 검출'),
         ('inflow/', '해외유입 지도', '지정국에서 실제로 얼마나 들어오나'),
@@ -482,7 +484,7 @@ def terms_js():
          SVG 요소의 tagName 은 소문자라(svg, text, g) 대문자로 맞춰 본다. */
       if (SKIP[String(a.tagName).toUpperCase()]) return true;
       var c = a.className;
-      if (typeof c === 'string' && /\\b(plainterm|glpop|glbox|gnav|printonly|pagetools|site-credit)\\b/.test(c)) return true;
+      if (typeof c === 'string' && /\\b(plainterm|glpop|glbox|gnav|printonly|pagetools|site-credit|noterms)\\b/.test(c)) return true;
       if (a.tagName === 'BUTTON' || a.hasAttribute('aria-hidden')) return true;
     }
     return false;
