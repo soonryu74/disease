@@ -2,11 +2,11 @@
  "who_don": {
   "label": "WHO 질병 발생 뉴스",
   "ok": true,
-  "last_ok": "2026-12-04 19:29 KST",
+  "last_ok": "2026-12-05 11:44 KST",
   "count": 30,
   "error": "",
   "cadence": 20,
-  "latest": "2026-12-03",
+  "latest": "2026-12-04",
   "age_days": 1,
   "quiet": false,
   "last_try": "2026-09-13 07:46 KST"
@@ -14,42 +14,42 @@
  "cdc_travel": {
   "label": "CDC 여행 건강 알림",
   "ok": true,
-  "last_ok": "2026-12-04 19:29 KST",
+  "last_ok": "2026-12-05 11:44 KST",
   "count": 26,
   "error": "",
   "cadence": 20,
   "latest": "2026-12-02",
-  "age_days": 2,
+  "age_days": 3,
   "quiet": false
  },
  "cdc_outbreak": {
   "label": "CDC 발생조사",
   "ok": true,
-  "last_ok": "2026-12-04 19:29 KST",
+  "last_ok": "2026-12-05 11:44 KST",
   "count": 4,
   "error": "",
   "cadence": 45,
   "latest": "2026-10-20",
-  "age_days": 45,
+  "age_days": 46,
   "quiet": false
  },
  "kdca_guides": {
   "label": "KDCA 지침·매뉴얼 게시판",
   "ok": true,
-  "last_ok": "2026-12-04 19:29 KST",
+  "last_ok": "2026-12-05 11:44 KST",
   "count": 10,
   "error": "",
   "cadence": 30,
   "latest": "2026-10-07",
-  "age_days": 58,
+  "age_days": 59,
   "quiet": false,
   "last_try": "2026-09-22 08:46 KST"
  },
  "_run": {
-  "run_at": "2026-12-04 19:29 KST",
-  "today": "2026-12-04",
-  "new": 0,
+  "run_at": "2026-12-05 11:44 KST",
+  "today": "2026-12-05",
+  "new": 1,
   "updated": 0,
-  "total": 101
+  "total": 102
  }
 }
